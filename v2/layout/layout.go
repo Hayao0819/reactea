@@ -476,10 +476,29 @@ func (b *Box) Render(ctx *reactea.Ctx) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
 }
 
+// Ctx is the box the item named key gets inside ctx, so a parent handling keys
+// in Update can size against the child it drives.
+func (b *Box) Ctx(ctx *reactea.Ctx, key string) (*reactea.Ctx, bool) {
+	index := b.indexOf(key)
+	if index < 0 {
+		return nil, false
+	}
+
+	return b.split(ctx)[index], true
+}
+
 // Each phase computes its own split, allowing Update and Render in either order.
 // Every child's box and all starvation records are settled before the first
 // child is visited.
 func (b *Box) each(ctx *reactea.Ctx, visit func(int, Item, *reactea.Ctx)) {
+	boxes := b.split(ctx)
+
+	for i, item := range b.items {
+		visit(i, item, boxes[i])
+	}
+}
+
+func (b *Box) split(ctx *reactea.Ctx) []*reactea.Ctx {
 	width, height := ctx.Size()
 
 	main, cross := width, height
@@ -516,9 +535,7 @@ func (b *Box) each(ctx *reactea.Ctx, visit func(int, Item, *reactea.Ctx)) {
 		position += sizes[i]
 	}
 
-	for i, item := range b.items {
-		visit(i, item, boxes[i])
-	}
+	return boxes
 }
 
 func starving(item Item, main, cross int) (StarveReason, bool) {

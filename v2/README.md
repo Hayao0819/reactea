@@ -213,7 +213,19 @@ also supports components with uncomparable dynamic types. `Items()` returns a
 copy; apply changes by passing the edited copy to `SetItems`.
 
 A `Box` computes its split independently in each phase, allowing `Update` and
-`Render` in either order.
+`Render` in either order. A parent that handles keys for a child can ask for the
+child's box during `Update` instead of subtracting the other rows by hand:
+
+```go
+func (p *Page) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	if reactea.Key(msg, "j") {
+		list, _ := p.box.Ctx(ctx, "list")
+		p.selected++
+		p.offset = max(p.offset, p.selected-list.Height()+1)
+	}
+	...
+}
+```
 
 ## Focus and input routing
 

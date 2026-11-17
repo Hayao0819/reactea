@@ -845,3 +845,40 @@ func TestMinCrossIsReportedWithoutChangingTheSplit(t *testing.T) {
 		t.Errorf("Starved() = %+v once there was room across", box.Starved())
 	}
 }
+
+func TestCtxIsTheBoxTheItemRendersIn(t *testing.T) {
+	list := &probe{label: "list"}
+	box := Column(
+		Fixed(2, reactea.Text("head")),
+		Grow(1, list).Key("list").Focusable(),
+		Fixed(1, reactea.Text("bar")),
+	)
+
+	app := reactea.New(box, reactea.WithSize(30, 12))
+	app.View()
+
+	child, ok := box.Ctx(app.Ctx(), "list")
+	if !ok {
+		t.Fatal("Ctx missed a keyed item")
+	}
+
+	width, height := child.Size()
+	x, y := child.Origin()
+
+	if height != 9 || y != 2 {
+		t.Errorf("Ctx gave height %d at row %d, want 9 at row 2", height, y)
+	}
+
+	if width != list.width || height != list.height || x != list.originX || y != list.originY {
+		t.Errorf("Ctx gave %dx%d at %d,%d; the item rendered %dx%d at %d,%d",
+			width, height, x, y, list.width, list.height, list.originX, list.originY)
+	}
+
+	if !child.Focused() {
+		t.Error("Ctx dropped the focus of the focused item")
+	}
+
+	if _, ok := box.Ctx(app.Ctx(), "absent"); ok {
+		t.Error("Ctx found an item that is not there")
+	}
+}
