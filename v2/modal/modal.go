@@ -115,6 +115,7 @@ type mounted struct {
 	placement Placement
 	id        uint64
 	capture   reactea.InputCapture
+	owner     any
 }
 
 // Stack renders base until something is pushed on top of it.
@@ -145,6 +146,11 @@ type pushMsg struct {
 	target    *Stack
 	modal     reactea.Component
 	placement Placement
+	owner     any
+}
+
+func (s *Stack) pushFor(owner any, modal reactea.Component, placement Placement) tea.Cmd {
+	return func() tea.Msg { return pushMsg{target: s, modal: modal, placement: placement, owner: owner} }
 }
 
 type host struct {
@@ -158,6 +164,10 @@ func (h host) Push(component reactea.Component) tea.Cmd {
 
 func (h host) PushAt(component reactea.Component, placement Placement) tea.Cmd {
 	return h.stack.PushAt(component, placement)
+}
+
+func (h host) pushFor(owner any, component reactea.Component, placement Placement) tea.Cmd {
+	return h.stack.pushFor(owner, component, placement)
 }
 
 func (h host) CloseOverlay(result tea.Cmd) tea.Cmd {
@@ -233,6 +243,7 @@ func (s *Stack) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 				scope:     scope,
 				placement: msg.placement,
 				id:        s.nextID,
+				owner:     msg.owner,
 			})
 
 			top := s.top()
@@ -247,7 +258,7 @@ func (s *Stack) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 			top.scope.Close()
 			s.modals = s.modals[:len(s.modals)-1]
 
-			return msg.result
+			return reply(top.owner, msg.result)
 		}
 	}
 

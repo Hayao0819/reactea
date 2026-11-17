@@ -376,6 +376,29 @@ results so its work can finish; it finishes with `modal.Return(ctx, value)` or
 to the tree. `modal.Dismiss(ctx)` closes it silently. Each modal gets its own
 scope, so dismissing one runs its registered cleanups.
 
+A `Result[T]` reaches every component, so two pages that ask the same kind of
+question cannot tell whose answer it is. Push through a `Request` to have the
+answer come back to it alone:
+
+```go
+type Page struct {
+	confirm modal.Request[Confirmation]
+}
+
+func (p *Page) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	if result, ok := p.confirm.Handle(msg); ok && result.Ok() {
+		return p.delete()
+	}
+
+	if reactea.Key(msg, "d") {
+		return p.confirm.PushAt(ctx, &Confirm{}, modal.Centered(40, 7))
+	}
+	...
+}
+```
+
+A modal pushed through a `Request` does not also deliver a plain `Result[T]`.
+
 `Push` covers the whole box. `PushAt` puts the modal somewhere else and composites
 it over the base, so a confirmation can sit in the middle with the page still
 visible around it:
