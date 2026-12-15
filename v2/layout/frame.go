@@ -11,18 +11,23 @@ import (
 // Height as the outer size, so the child is rendered at the box minus border,
 // padding and margin, with its cursor shifted to match.
 type Frame struct {
-	style     lipgloss.Style
-	focused   *lipgloss.Style
-	component reactea.Component
+	style      lipgloss.Style
+	focused    *lipgloss.Style
+	component  reactea.Component
+	decoration *frameDecoration
 }
 
 // SetStyle changes the frame drawn around the component.
-func (f *Frame) SetStyle(style lipgloss.Style) { f.style = style }
+func (f *Frame) SetStyle(style lipgloss.Style) {
+	f.style = style
+	f.decoration = nil
+}
 
 // WhenFocused draws the frame in another style while the component inside holds
 // the focus, which is how a multi-pane UI shows where the keys are going.
 func (f *Frame) WhenFocused(style lipgloss.Style) *Frame {
 	f.focused = &style
+	f.decoration = nil
 
 	return f
 }
@@ -73,8 +78,14 @@ func (f *Frame) Render(ctx *reactea.Ctx) string {
 
 	// Fit the child before framing to preserve every border edge.
 	content := render.Fit(f.component.Render(inner), innerWidth, innerHeight)
-
-	return f.current(ctx).
+	style := f.current(ctx)
+	if rendered, ok := f.decorate(style, content, width, height, innerWidth, innerHeight, ctx.Focused()); ok {
+		return rendered
+	}
+	if f.decoration.natural {
+		return style.UnsetWidth().UnsetHeight().UnsetMaxWidth().UnsetMaxHeight().Render(content)
+	}
+	return style.
 		Width(width).Height(height).
 		MaxWidth(width).MaxHeight(height).
 		Render(content)
