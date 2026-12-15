@@ -3,6 +3,7 @@ package layout
 
 import (
 	"reflect"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -470,7 +471,7 @@ func (b *Box) Render(ctx *reactea.Ctx) string {
 	})
 
 	if b.direction == Vertical {
-		return lipgloss.JoinVertical(lipgloss.Left, rendered...)
+		return strings.Join(rendered, "\n")
 	}
 
 	return lipgloss.JoinHorizontal(lipgloss.Top, rendered...)

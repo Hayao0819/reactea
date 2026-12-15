@@ -16,7 +16,16 @@ func Fit(content string, width, height int) string {
 		return ""
 	}
 
-	if actual, rows := lipgloss.Size(content); actual == width && rows == height {
+	exact := strings.Count(content, "\n")+1 == height
+	if exact {
+		for line := range strings.SplitSeq(content, "\n") {
+			if lineWidth(line) != width {
+				exact = false
+				break
+			}
+		}
+	}
+	if exact {
 		return content
 	}
 
@@ -24,6 +33,15 @@ func Fit(content string, width, height int) string {
 		Width(width).Height(height).
 		MaxWidth(width).MaxHeight(height).
 		Render(content)
+}
+
+func lineWidth(line string) int {
+	for _, r := range line {
+		if r >= 0x80 && !(r >= 0x2500 && r <= 0x259f) && !(r >= 0x2800 && r <= 0x28ff) {
+			return ansi.StringWidth(line)
+		}
+	}
+	return ansi.StringWidthWc(line)
 }
 
 // Left fits one line to exactly width terminal cells. It trims by display width
