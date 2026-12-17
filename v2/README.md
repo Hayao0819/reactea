@@ -358,7 +358,9 @@ router.NewWithRoutes(router.Routes{
 ```
 
 Placeholders capture params (`:id`), may be optional (`:id?`) or a trailing
-catch-all (`*rest`). `Params.Path()` returns the complete matched path. When
+catch-all (`*rest`). `Params.Path()` returns the complete matched path and
+`Params.Get` returns the raw captured segment; `Params.Decoded` applies percent
+decoding and returns the raw value unchanged when it is malformed. When
 more than one pattern matches, the most specific wins —
 literal over param over optional over catch-all, with a string tie-break, so the
 choice is deterministic. A fully matching literal pattern beats one that only

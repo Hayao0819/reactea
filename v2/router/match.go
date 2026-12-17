@@ -1,6 +1,9 @@
 package router
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
 
 // Params contains the values captured while matching a route.
 type Params struct {
@@ -10,6 +13,19 @@ type Params struct {
 
 // Get returns a captured parameter, or an empty string when it was absent.
 func (p Params) Get(name string) string { return p.values[name] }
+
+// Decoded returns a captured parameter with percent-encoding decoded. When the
+// value is not valid percent-encoding, Decoded returns it unchanged.
+func (p Params) Decoded(name string) string {
+	raw := p.Get(name)
+
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		return raw
+	}
+
+	return decoded
+}
 
 // Path returns the complete route that matched.
 func (p Params) Path() string { return p.path }
