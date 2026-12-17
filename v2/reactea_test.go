@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Hayao0819/reactea/v2"
+	"github.com/Hayao0819/reactea/v2/modal"
 )
 
 type probe struct {
@@ -946,6 +947,107 @@ func TestSendRunsSequenceReturnedFromUpdate(t *testing.T) {
 	if got := app.View().Content; got != "one,two,three" {
 		t.Errorf("steps = %q, want the sequence Update returned", got)
 	}
+}
+
+func TestInputHandlerRunsBeforeRoot(t *testing.T) {
+	root := &probe{label: "x"}
+
+	var seen []tea.Msg
+
+	app := reactea.New(root, reactea.WithSize(10, 1), reactea.WithInputHandler(func(_ *reactea.Ctx, msg tea.Msg) (bool, tea.Cmd) {
+		seen = append(seen, msg)
+
+		if reactea.Key(msg, "x") {
+			return true, nil
+		}
+
+		return false, nil
+	}))
+
+	app.Send(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if len(seen) != 1 || len(root.messages) != 0 {
+		t.Fatalf("handled key reached the root: seen=%d root=%d", len(seen), len(root.messages))
+	}
+
+	app.Send(stepMsg("data"))
+	if len(seen) != 1 || len(root.messages) != 1 {
+		t.Fatalf("non-input did not reach the root: seen=%d root=%d", len(seen), len(root.messages))
+	}
+
+	app.Send(tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
+	if len(seen) != 2 || len(root.messages) != 2 {
+		t.Fatalf("mouse routing: seen=%d root=%d", len(seen), len(root.messages))
+	}
+}
+
+func TestInputHandlerRunsWhileInputIsCaptured(t *testing.T) {
+	root := &probe{label: "x"}
+	var capture reactea.InputCapture
+	captured := false
+
+	app := reactea.New(root, reactea.WithSize(10, 1), reactea.WithInputHandler(func(ctx *reactea.Ctx, msg tea.Msg) (bool, tea.Cmd) {
+		if reactea.Key(msg, "ctrl+c") {
+			captured = ctx.InputCaptured()
+
+			return true, tea.Quit
+		}
+
+		return false, nil
+	}))
+
+	capture.CaptureInput(app.Ctx())
+	app.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+
+	if !captured {
+		t.Error("handler did not see the capture")
+	}
+
+	if !app.Scope().Closed() {
+		t.Error("handled quit did not close the root scope")
+	}
+
+	if capture.Held() {
+		t.Error("closing the scope did not release the capture")
+	}
+
+	if len(root.messages) != 0 {
+		t.Errorf("handled key reached the root: %v", root.messages)
+	}
+}
+
+func TestInputHandlerRunsOverAModal(t *testing.T) {
+	base := &probe{label: "base"}
+	stack := modal.New(base)
+	top := &probe{label: "modal"}
+	captured := false
+
+	app := reactea.New(stack, reactea.WithSize(10, 2), reactea.WithInputHandler(func(ctx *reactea.Ctx, msg tea.Msg) (bool, tea.Cmd) {
+		if reactea.Key(msg, "ctrl+c") {
+			captured = ctx.InputCaptured()
+
+			return true, nil
+		}
+
+		return false, nil
+	}))
+
+	app.Start()
+	app.Send(stack.Push(top)())
+
+	if !app.InputCaptured() {
+		t.Fatal("modal did not capture input")
+	}
+
+	app.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !captured {
+		t.Error("input handler did not run over the modal")
+	}
+
+	if len(top.messages) != 0 {
+		t.Errorf("modal received the handled key: %v", top.messages)
+	}
+
+	app.Scope().Close()
 }
 
 func TestInputCaptureReportsItsScope(t *testing.T) {

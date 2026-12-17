@@ -44,6 +44,8 @@ type App struct {
 	captures      int
 	captureScopes map[*Scope]int
 
+	inputHandler InputHandler
+
 	reverseBatches bool
 
 	width, height int
@@ -51,6 +53,16 @@ type App struct {
 
 // Option configures an App.
 type Option func(*App)
+
+// InputHandler intercepts input before it reaches the component tree. It runs
+// for keyboard and mouse messages even while a modal is open or input is
+// captured. Returning handled=true stops delivery and returns cmd instead.
+type InputHandler func(ctx *Ctx, msg tea.Msg) (handled bool, cmd tea.Cmd)
+
+// WithInputHandler installs an application-wide input interceptor.
+func WithInputHandler(handler InputHandler) Option {
+	return func(a *App) { a.inputHandler = handler }
+}
 
 // WithRoute sets the app's initial route; the default is "/".
 func WithRoute(route string) Option {
@@ -397,6 +409,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case routeRequestMsg:
 		return a, a.applyRoute(msg)
+	}
+
+	if a.inputHandler != nil && IsInput(msg) {
+		if handled, cmd := a.inputHandler(a.Ctx(), msg); handled {
+			return a, cmd
+		}
 	}
 
 	return a, a.root.Update(a.Ctx(), msg)

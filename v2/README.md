@@ -299,6 +299,21 @@ claims, and closing its scope releases it automatically. `modal.Stack` manages
 its claim itself. `ctx.InputCapturedBy(scope)` reports whether a claim belongs
 to that branch, and `InputCapture.Held` reports one capture's own claim.
 
+An application-wide handler can intercept input before it reaches the tree,
+including while a modal is open or input is captured:
+
+```go
+app := reactea.New(root, reactea.WithInputHandler(func(ctx *reactea.Ctx, msg tea.Msg) (bool, tea.Cmd) {
+    if reactea.Key(msg, "ctrl+c") {
+        return true, tea.Quit
+    }
+    return false, nil
+}))
+```
+
+Returning `handled=true` stops delivery and runs the returned command instead;
+otherwise input continues to the focused component or active modal.
+
 Mouse events arrive with box-local coordinates, so a click is `msg.Y` rows into
 your own pane. A press moves focus to its target; wheel and motion events
 preserve current focus.
