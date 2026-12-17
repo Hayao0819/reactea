@@ -21,7 +21,9 @@ func (c *BasicComponent) Init(*Ctx) tea.Cmd            { return nil }
 func (c *BasicComponent) Update(*Ctx, tea.Msg) tea.Cmd { return nil }
 
 // InvisibleComponent renders an empty string.
-type InvisibleComponent struct{}
+type InvisibleComponent struct {
+	BasicComponent
+}
 
 func (c *InvisibleComponent) Render(*Ctx) string { return "" }
 
