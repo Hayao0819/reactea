@@ -144,6 +144,36 @@ func TestSpecificityIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestExactRouteBeatsTrailingCatchAll(t *testing.T) {
+	routes := pages(map[string]string{
+		"/a/b":       "EXACT",
+		"/a/b/*rest": "CATCHALL",
+	})
+
+	for i := range 50 {
+		content, _ := render(t, routes, "/a/b")
+
+		if !strings.Contains(content, "EXACT") {
+			t.Fatalf("iteration %d: content = %q", i, content)
+		}
+	}
+}
+
+func TestExactRouteBeatsTrailingOptional(t *testing.T) {
+	routes := pages(map[string]string{
+		"/a":       "EXACT",
+		"/a/:id?": "OPTIONAL",
+	})
+
+	for i := range 50 {
+		content, _ := render(t, routes, "/a")
+
+		if !strings.Contains(content, "EXACT") {
+			t.Fatalf("iteration %d: content = %q", i, content)
+		}
+	}
+}
+
 func TestRouteChangeSwapsThePage(t *testing.T) {
 	routes := pages(map[string]string{"/a": "A", "/b": "B"})
 
@@ -280,6 +310,47 @@ func TestUnchangedMatchKeepsThePageMounted(t *testing.T) {
 
 	if component.Current() == first {
 		t.Error("a changed param did not remount the page")
+	}
+}
+
+type liveRoutePage struct {
+	reactea.BasicComponent
+}
+
+func (c *liveRoutePage) Render(ctx *reactea.Ctx) string { return ctx.Route() }
+
+func TestCatchAllSubRoutesKeepThePageMounted(t *testing.T) {
+	var built int
+
+	routes := router.Routes{
+		"/files/*rest": func(router.Params) reactea.Component {
+			built++
+			return &liveRoutePage{}
+		},
+	}
+
+	component := router.NewWithRoutes(routes)
+	app := reactea.New(component, reactea.WithRoute("/files/a"), reactea.WithSize(20, 5))
+	app.Init()
+
+	first := component.Current()
+	if built != 1 {
+		t.Fatalf("page built %d times, want 1", built)
+	}
+
+	_, cmd := app.Update(app.Ctx().SetRoute("/files/b")())
+	app.Update(cmd())
+
+	if component.Current() != first {
+		t.Error("the page was remounted although only the catch-all changed")
+	}
+
+	if built != 1 {
+		t.Errorf("page built %d times, want 1", built)
+	}
+
+	if got := app.View().Content; !strings.Contains(got, "/files/b") {
+		t.Errorf("content = %q, want the live route", got)
 	}
 }
 

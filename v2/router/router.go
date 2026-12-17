@@ -156,7 +156,9 @@ func (c *Component) resolve(route string) (string, RouteInitializer, Params, boo
 	return "", nil, Params{}, false
 }
 
-// sameParams ignores a trailing catch-all because it belongs to the nested page.
+// sameParams ignores a trailing catch-all because it belongs to the preserved
+// page: the page's initializer is not re-run when only the catch-all changes, so
+// a page that needs the live sub-route must read ctx.Route() or nest a router.
 func sameParams(a, b Params, placeholder string) bool {
 	if placeholder == "default" {
 		return a.path == b.path
@@ -271,13 +273,33 @@ func compareSpecificity(a, b []int) int {
 	}
 
 	switch {
+	case len(a) == len(b):
+		return 0
 	case len(a) > len(b):
-		return 1
-	case len(a) < len(b):
+		// Extra optional or catch-all segments match an empty remainder, so the
+		// shorter pattern already matched the exact path and is more specific.
+		if hasRequiredSegment(a[len(b):]) {
+			return 1
+		}
+
 		return -1
 	default:
-		return 0
+		if hasRequiredSegment(b[len(a):]) {
+			return -1
+		}
+
+		return 1
 	}
+}
+
+func hasRequiredSegment(score []int) bool {
+	for _, value := range score {
+		if value > 1 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Page adapts a parameterless route constructor.

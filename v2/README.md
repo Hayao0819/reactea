@@ -321,7 +321,7 @@ func (c *procs) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 router.NewWithRoutes(router.Routes{
 	"/user/settings": func(router.Params) reactea.Component { return settings.New() },
 	"/user/:id":      func(p router.Params) reactea.Component { return profile.New(p.Get("id")) },
-	"/files/*rest":   func(p router.Params) reactea.Component { return files.New(p.Get("rest")) },
+	"/files/*rest":   func(router.Params) reactea.Component { return files.New() },
 	"default":        func(router.Params) reactea.Component { return home.New() },
 })
 ```
@@ -330,14 +330,29 @@ Placeholders capture params (`:id`), may be optional (`:id?`) or a trailing
 catch-all (`*rest`). `Params.Path()` returns the complete matched path. When
 more than one pattern matches, the most specific wins —
 literal over param over optional over catch-all, with a string tie-break, so the
-choice is deterministic. Set `NotFound` to customize the page shown for an
-unmatched route; the default is a plain message.
+choice is deterministic. A fully matching literal pattern beats one that only
+matches by leaving a trailing optional or catch-all empty, so `/a/b` beats
+`/a/b/*rest` and `/a` beats `/a/:id?`. Set `NotFound` to customize the page shown
+for an unmatched route; the default is a plain message.
 
 `Reload(ctx)` rebuilds the page inside the update it is called from, so the frame
 Bubble Tea draws next has one — which is what a configuration reload wants.
 `SetRoutes(routes, mode)` replaces the table: `PreserveCurrent` leaves a mounted
 page alone while its route still resolves the same way, and `RemountCurrent`
 builds it again.
+
+A trailing catch-all belongs to the preserved page: moving from `/files/a` to
+`/files/b` resolves to the same `/files/*rest` entry and keeps the page mounted,
+so its initializer is not re-run and the `Params` it received, including
+`Get("rest")`, keep their mount-time values. Pages that follow sub-route changes
+should read the live route from `ctx.Route()` or mount a nested router instead of
+snapshotting the catch-all in their initializer:
+
+```go
+func (m *files) Render(ctx *reactea.Ctx) string {
+	return m.list(strings.TrimPrefix(ctx.Route(), "/files/"))
+}
+```
 
 ## Modals
 
