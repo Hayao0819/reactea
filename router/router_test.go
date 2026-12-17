@@ -277,7 +277,11 @@ func TestRouteSpecificityRanking(t *testing.T) {
 		{"/a/?:x", "/a/+?:x", true}, // optional over catch-all
 		{"/a/b/c", "/a/b", true},    // more segments win
 		{"/a/b", "/a/b/c", false},
-		{"/a", "/b", true}, // tie broken by string order
+		{"/a/b", "/a/b/+?:", true},  // extra catch-all does not beat shorter
+		{"/a/b/+?:", "/a/b", false}, // fully matching literal wins over catch-all
+		{"/a", "/a/?:x", true},      // extra optional does not beat shorter
+		{"/a/?:x", "/a", false},     // fully matching literal wins over optional
+		{"/a", "/b", true},          // tie broken by string order
 		{"/b", "/a", false},
 	}
 

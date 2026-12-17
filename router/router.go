@@ -129,9 +129,11 @@ func (c *Component) findMatchingRouteInitializer() (RouteInitializer, Params, bo
 // moreSpecific reports whether route placeholder a is a strictly better match
 // than b. A placeholder is scored segment by segment (left to right): a literal
 // segment is more specific than a single-level param (":"), which beats an
-// optional param ("?:"), which beats a catch-all ("+?:"). More segments win
-// when one is a prefix of the other. Equal specificity is broken by string
-// order so selection is always deterministic.
+// optional param ("?:"), which beats a catch-all ("+?:"). When one score is a
+// prefix of the other, extra required segments make it more specific, while
+// extra optional/catch-all segments do not beat the shorter fully matching
+// pattern. Equal specificity is broken by string order so selection is always
+// deterministic.
 func moreSpecific(a, b string) bool {
 	switch compareSpecificity(routeSpecificity(a), routeSpecificity(b)) {
 	case 1:
@@ -173,12 +175,28 @@ func compareSpecificity(a, b []int) int {
 		}
 	}
 
-	switch {
-	case len(a) > len(b):
-		return 1
-	case len(a) < len(b):
-		return -1
-	default:
+	if len(a) == len(b) {
 		return 0
 	}
+
+	if len(a) > len(b) {
+		if hasRequiredSegment(a[len(b):]) {
+			return 1
+		}
+		return -1
+	}
+
+	if hasRequiredSegment(b[len(a):]) {
+		return -1
+	}
+	return 1
+}
+
+func hasRequiredSegment(score []int) bool {
+	for _, value := range score {
+		if value >= 2 {
+			return true
+		}
+	}
+	return false
 }
