@@ -1,6 +1,7 @@
 package modal
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,5 +97,114 @@ func TestControllerSequentialModals(t *testing.T) {
 	got := <-out
 	if len(got) != 2 || got[0] != "first" || got[1] != "second" {
 		t.Errorf("expected [first second], got %v", got)
+	}
+}
+
+type destroyTrackingModal struct {
+	reactea.BasicComponent
+	Modal[string]
+
+	ready     chan struct{}
+	destroyed atomic.Int32
+}
+
+func (m *destroyTrackingModal) Init() tea.Cmd {
+	close(m.ready)
+	return nil
+}
+
+func (m *destroyTrackingModal) Render(int, int) string { return "" }
+
+func (m *destroyTrackingModal) Update(tea.Msg) tea.Cmd { return nil }
+
+func (m *destroyTrackingModal) Destroy() {
+	m.destroyed.Add(1)
+	m.BasicComponent.Destroy()
+}
+
+func TestControllerDestroyUnblocksShow(t *testing.T) {
+	m := &destroyTrackingModal{ready: make(chan struct{})}
+	ctrl := NewController(nil)
+
+	done := make(chan ModalResult[string], 1)
+	go func() { done <- Show(ctrl, m) }()
+
+	select {
+	case <-m.ready:
+	case <-time.After(time.Second):
+		t.Fatal("modal Init did not run")
+	}
+
+	ctrl.Destroy()
+	ctrl.Destroy() // idempotent
+
+	select {
+	case got := <-done:
+		if got != (ModalResult[string]{}) {
+			t.Errorf("expected zero result, got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Show did not return after Destroy")
+	}
+
+	if n := m.destroyed.Load(); n != 1 {
+		t.Errorf("expected modal destroyed once, got %d", n)
+	}
+}
+
+func TestControllerShowAfterDestroy(t *testing.T) {
+	ctrl := NewController(nil)
+	ctrl.Destroy()
+
+	m := &destroyTrackingModal{ready: make(chan struct{})}
+	done := make(chan ModalResult[string], 1)
+	go func() { done <- Show(ctrl, m) }()
+
+	select {
+	case got := <-done:
+		if got != (ModalResult[string]{}) {
+			t.Errorf("expected zero result, got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Show blocked after Destroy")
+	}
+
+	select {
+	case <-m.ready:
+		t.Error("modal Init ran after Destroy")
+	default:
+	}
+	if n := m.destroyed.Load(); n != 0 {
+		t.Errorf("expected modal not destroyed, got %d", n)
+	}
+}
+
+func TestControllerUpdateAfterDestroy(t *testing.T) {
+	ctrl := NewController(nil)
+	ctrl.Destroy()
+
+	done := make(chan tea.Cmd, 1)
+	go func() { done <- ctrl.Update(nil) }()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Update blocked after Destroy")
+	}
+}
+
+func TestControllerDestroyWakesBlockedUpdate(t *testing.T) {
+	ctrl := NewController(nil)
+
+	done := make(chan tea.Cmd, 1)
+	go func() { done <- ctrl.Update(nil) }()
+	time.Sleep(10 * time.Millisecond)
+
+	ctrl.Destroy()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Destroy did not wake blocked Update")
 	}
 }

@@ -38,6 +38,9 @@ type Controller struct {
 	ended   bool // set once the flow goroutine has returned
 	done    bool // set once Update has handled the flow ending
 
+	destroyed   bool
+	destroyedCh chan struct{}
+
 	// resume hands control back from the flow goroutine to a modal's blocked
 	// Return. Buffered(1) so the send can't be lost if Return hasn't parked yet;
 	// modals run strictly one at a time, so it never holds more than one token.
@@ -46,8 +49,9 @@ type Controller struct {
 
 func NewController(initFunc func(*Controller) func() tea.Cmd) *Controller {
 	c := &Controller{
-		initFunc: initFunc,
-		resume:   make(chan struct{}, 1),
+		initFunc:    initFunc,
+		resume:      make(chan struct{}, 1),
+		destroyedCh: make(chan struct{}),
 	}
 	c.cond = sync.NewCond(&c.mu)
 
@@ -66,8 +70,12 @@ func (c *Controller) Update(msg tea.Msg) tea.Cmd {
 
 	// Block the event loop until there is a modal to drive or the flow has
 	// ended — a modal is a blocking overlay by design.
-	for c.modal == nil && !c.ended {
+	for c.modal == nil && !c.ended && !c.destroyed {
 		c.cond.Wait()
+	}
+	if c.destroyed {
+		c.mu.Unlock()
+		return nil
 	}
 
 	modal := c.modal
@@ -113,10 +121,17 @@ func (c *Controller) Destroy() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.destroyed {
+		return
+	}
+	c.destroyed = true
+	close(c.destroyedCh)
+
 	if c.modal != nil {
 		c.modal.Destroy()
 		c.modal = nil
 	}
+	c.cond.Broadcast()
 }
 
 func (c *Controller) Render(width, height int) string {
