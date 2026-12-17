@@ -148,7 +148,9 @@ func Navigate(target string) tea.Cmd {
 //
 // Note: Entire matched route can be accessed with key "$"
 // Note: Placeholders can be optional => /foo/?:/?: will match foo/bar and foo and /foo/bar/baz
-// Note: The most outside placeholders can be optional recursive => /foo/+?: will match /foo/bar and foo and /foo/bar/baz
+// Optional placeholders may appear anywhere and backtrack when the rest of the
+// pattern requires the segment => /foo/?:/bar matches /foo/bar and /foo/x/bar
+// Note: A catch-all placeholder is recursive and must be the final placeholder => /foo/+?: will match /foo/bar and foo and /foo/bar/baz
 // Note: It allows for defining wildcards with /foo/:/bar
 // Note: Duplicate params will result in overwrite of first param
 func RouteMatchesPlaceholder(route string, placeholder string) (map[string]string, bool) {
@@ -171,70 +173,77 @@ func RouteMatchesPlaceholder(route string, placeholder string) (map[string]strin
 		return nil, false
 	}
 
-	if len(routeLevels) > len(placeholderLevels) && !strings.HasPrefix(placeholderLevels[len(placeholderLevels)-1], "+?:") {
-		return nil, false
+	for i, placeholderLevel := range placeholderLevels {
+		if strings.HasPrefix(placeholderLevel, "+?:") && i != len(placeholderLevels)-1 {
+			// A catch-all consumes all remaining route levels, so trailing
+			// pattern segments could never be enforced.
+			return nil, false
+		}
 	}
 
 	params := make(map[string]string, len(placeholderLevels)+1)
-
 	params["$"] = route
 
-	for i, placeholderLevel := range placeholderLevels {
-		if i > len(routeLevels)-1 {
-			if strings.HasPrefix(placeholderLevel, "?:") {
-				if placeholderLevel == "?:" {
-					continue // wildcard
-				}
+	return matchRoutePlaceholder(routeLevels, placeholderLevels, 0, 0, params)
+}
 
-				paramName := placeholderLevel[2:]
-				params[paramName] = ""
-				continue
-			} else if strings.HasPrefix(placeholderLevel, "+?:") {
-				if placeholderLevel == "+?:" {
-					break
-				}
-
-				paramName := placeholderLevel[3:]
-				params[paramName] = ""
-				break
-			} else {
-				// We are out of bounds and placeholder doesn't want optional data
-				return nil, false
-			}
+func matchRoutePlaceholder(routeLevels, placeholderLevels []string, routeIndex, placeholderIndex int, params map[string]string) (map[string]string, bool) {
+	if placeholderIndex == len(placeholderLevels) {
+		if routeIndex == len(routeLevels) {
+			return params, true
 		}
 
-		routeLevel := routeLevels[i]
-
-		if strings.HasPrefix(placeholderLevel, ":") {
-			if placeholderLevel == ":" {
-				continue // wildcard
-			}
-
-			paramName := placeholderLevel[1:]
-			params[paramName] = routeLevel
-		} else if strings.HasPrefix(placeholderLevel, "?:") {
-			if placeholderLevel == "?:" {
-				continue // wildcard
-			}
-
-			paramName := placeholderLevel[2:]
-			params[paramName] = routeLevel
-		} else if strings.HasPrefix(placeholderLevel, "+?:") {
-			if placeholderLevel == "+?:" {
-				break
-			}
-
-			paramName := placeholderLevel[3:]
-			params[paramName] = strings.Join(routeLevels[i:], "/")
-			break
-		} else {
-			if routeLevel != placeholderLevel {
-				return nil, false
-			}
-		}
+		return nil, false
 	}
 
-	return params, true
+	placeholderLevel := placeholderLevels[placeholderIndex]
+
+	switch {
+	case strings.HasPrefix(placeholderLevel, "+?:"):
+		if placeholderLevel != "+?:" {
+			params[placeholderLevel[3:]] = strings.Join(routeLevels[routeIndex:], "/")
+		}
+		return params, true
+	case strings.HasPrefix(placeholderLevel, "?:"):
+		if routeIndex < len(routeLevels) {
+			consumed := cloneParams(params)
+			if placeholderLevel != "?:" {
+				consumed[placeholderLevel[2:]] = routeLevels[routeIndex]
+			}
+			if matched, ok := matchRoutePlaceholder(routeLevels, placeholderLevels, routeIndex+1, placeholderIndex+1, consumed); ok {
+				return matched, true
+			}
+		}
+
+		skipped := cloneParams(params)
+		if placeholderLevel != "?:" {
+			skipped[placeholderLevel[2:]] = ""
+		}
+		return matchRoutePlaceholder(routeLevels, placeholderLevels, routeIndex, placeholderIndex+1, skipped)
+	case strings.HasPrefix(placeholderLevel, ":"):
+		if routeIndex >= len(routeLevels) {
+			return nil, false
+		}
+
+		next := cloneParams(params)
+		if placeholderLevel != ":" {
+			next[placeholderLevel[1:]] = routeLevels[routeIndex]
+		}
+		return matchRoutePlaceholder(routeLevels, placeholderLevels, routeIndex+1, placeholderIndex+1, next)
+	default:
+		if routeIndex >= len(routeLevels) || routeLevels[routeIndex] != placeholderLevel {
+			return nil, false
+		}
+		return matchRoutePlaceholder(routeLevels, placeholderLevels, routeIndex+1, placeholderIndex+1, params)
+	}
+}
+
+func cloneParams(params map[string]string) map[string]string {
+	cloned := make(map[string]string, len(params))
+	for key, value := range params {
+		cloned[key] = value
+	}
+	return cloned
 }
 
 // It might be important to do so in some scenarios.

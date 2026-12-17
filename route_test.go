@@ -217,6 +217,21 @@ func TestRoutePlaceholderMatching(t *testing.T) {
 		{"/teams/123", "/teams/+?:", map[string]string{"$": "/teams/123"}},
 		{"/teams", "/teams/+?:", map[string]string{"$": "/teams"}},
 
+		// Optional placeholders in the middle backtrack when needed.
+		{"/a/c", "/a/?:b/c", map[string]string{"$": "/a/c", "b": ""}},
+		{"/a/x/c", "/a/?:b/c", map[string]string{"$": "/a/x/c", "b": "x"}},
+		{"/a/c", "/a/?:/c", map[string]string{"$": "/a/c"}},
+		{"/a/x/c", "/a/?:/c", map[string]string{"$": "/a/x/c"}},
+		{"/a/c/d", "/a/?:b/c/d", map[string]string{"$": "/a/c/d", "b": ""}},
+		{"/a/c/d/e", "/a/?:b/c/:d/e", map[string]string{"$": "/a/c/d/e", "b": "", "d": "d"}},
+		{"/a/x/c", "/a/?:b/c/d", nil},
+
+		// A catch-all is only valid as the final placeholder; trailing pattern
+		// segments cannot be silently ignored.
+		{"/a/x/y", "/a/+?:rest/bar", nil},
+		{"/a/bar", "/a/+?:rest/bar", nil},
+		{"/a/x/bar/baz", "/a/+?:rest/bar", nil},
+
 		{"/teams/123", "/teams/:teamId", map[string]string{"$": "/teams/123", "teamId": "123"}},
 		{"/teams/foo/234", "/teams/:/:teamId", map[string]string{"$": "/teams/foo/234", "teamId": "234"}},
 		{"/teams/123/234", "/teams/:teamId/:teamId", map[string]string{"$": "/teams/123/234", "teamId": "234"}},
