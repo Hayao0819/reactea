@@ -40,8 +40,9 @@ type App struct {
 	tornDown bool
 
 	// Scope cleanup can release a claim concurrently with the event loop.
-	capturesMu sync.Mutex
-	captures   int
+	capturesMu    sync.Mutex
+	captures      int
+	captureScopes map[*Scope]int
 
 	reverseBatches bool
 
@@ -274,11 +275,50 @@ func (a *App) InputCaptured() bool {
 	return a.captures > 0
 }
 
-func (a *App) addCapture(delta int) {
+// InputCapturedBy reports whether an active capture belongs to scope or a
+// descendant of it.
+func (a *App) InputCapturedBy(scope *Scope) bool {
+	if scope == nil {
+		return false
+	}
+
+	a.capturesMu.Lock()
+	defer a.capturesMu.Unlock()
+
+	for owner := range a.captureScopes {
+		for current := owner; current != nil; current = current.parent {
+			if current == scope {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func (a *App) addCapture(delta int, scope *Scope) {
 	a.capturesMu.Lock()
 	defer a.capturesMu.Unlock()
 
 	a.captures = max(0, a.captures+delta)
+
+	if delta > 0 {
+		if a.captureScopes == nil {
+			a.captureScopes = make(map[*Scope]int)
+		}
+
+		a.captureScopes[scope] += delta
+
+		return
+	}
+
+	if delta < 0 {
+		if next := a.captureScopes[scope] + delta; next > 0 {
+			a.captureScopes[scope] = next
+		} else {
+			delete(a.captureScopes, scope)
+		}
+	}
 }
 
 // Scope is the app's root scope. QuitMsg and InterruptMsg close it.

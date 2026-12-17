@@ -296,7 +296,8 @@ func (r *root) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 
 Each `InputCapture` owns one idempotent claim. Releasing it preserves other
 claims, and closing its scope releases it automatically. `modal.Stack` manages
-its claim itself.
+its claim itself. `ctx.InputCapturedBy(scope)` reports whether a claim belongs
+to that branch, and `InputCapture.Held` reports one capture's own claim.
 
 Mouse events arrive with box-local coordinates, so a click is `msg.Y` rows into
 your own pane. A press moves focus to its target; wheel and motion events

@@ -947,3 +947,54 @@ func TestSendRunsSequenceReturnedFromUpdate(t *testing.T) {
 		t.Errorf("steps = %q, want the sequence Update returned", got)
 	}
 }
+
+func TestInputCaptureReportsItsScope(t *testing.T) {
+	app := reactea.New(&probe{}, reactea.WithSize(10, 2))
+	child := app.Scope().Child()
+	grand := child.Child()
+	sibling := app.Scope().Child()
+
+	var capture reactea.InputCapture
+	if capture.Held() {
+		t.Fatal("a zero capture reported held")
+	}
+
+	capture.CaptureInput(app.Ctx().WithScope(grand))
+
+	if !capture.Held() {
+		t.Error("a live capture reported not held")
+	}
+
+	if !app.InputCaptured() || !app.InputCapturedBy(app.Scope()) {
+		t.Error("the app missed its capture")
+	}
+
+	if !app.InputCapturedBy(child) || !app.Ctx().InputCapturedBy(grand) {
+		t.Error("a parent scope missed its capture")
+	}
+
+	if app.InputCapturedBy(sibling) {
+		t.Error("a sibling scope saw the capture")
+	}
+
+	capture.ReleaseInput()
+
+	if capture.Held() || app.InputCaptured() || app.InputCapturedBy(child) {
+		t.Error("release left the capture attached")
+	}
+
+	var other reactea.InputCapture
+	other.CaptureInput(app.Ctx().WithScope(sibling))
+
+	if !app.InputCapturedBy(sibling) || app.InputCapturedBy(child) {
+		t.Error("capture ownership landed in the wrong branch")
+	}
+
+	sibling.Close()
+
+	if app.InputCaptured() || other.Held() {
+		t.Error("closing the sibling scope kept the capture")
+	}
+
+	app.Scope().Close()
+}

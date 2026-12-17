@@ -43,13 +43,13 @@ func (c *InputCapture) CaptureInput(ctx *Ctx) tea.Cmd {
 	}
 
 	if state.held {
-		state.app.addCapture(-1)
+		state.app.addCapture(-1, state.scope)
 	}
 
 	state.generation++
 	generation := state.generation
 	state.app, state.scope, state.held = ctx.app, ctx.scope, true
-	state.app.addCapture(1)
+	state.app.addCapture(1, ctx.scope)
 	state.mu.Unlock()
 
 	ctx.scope.OnDestroy(func() { state.release(generation) })
@@ -68,6 +68,18 @@ func (c *InputCapture) ReleaseInput() tea.Cmd {
 	return nil
 }
 
+// Held reports whether this capture currently owns a claim.
+func (c *InputCapture) Held() bool {
+	if c.state == nil {
+		return false
+	}
+
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+
+	return c.state.held
+}
+
 func (c *inputCaptureState) release(generation uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -77,7 +89,7 @@ func (c *inputCaptureState) release(generation uint64) {
 	}
 
 	c.held = false
-	c.app.addCapture(-1)
+	c.app.addCapture(-1, c.scope)
 }
 
 // IsKeyboard reports whether msg is a key or paste event.

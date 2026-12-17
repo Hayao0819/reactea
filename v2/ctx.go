@@ -92,6 +92,10 @@ func (c *Ctx) PreviousRoute() string {
 // component reading global keys knows to stand down.
 func (c *Ctx) InputCaptured() bool { return c.app.InputCaptured() }
 
+// InputCapturedBy reports whether an active capture belongs to scope or one of
+// its descendants.
+func (c *Ctx) InputCapturedBy(scope *Scope) bool { return c.app.InputCapturedBy(scope) }
+
 // SetRoute moves to an absolute route when the returned command runs, so it is
 // safe to call from any goroutine.
 func (c *Ctx) SetRoute(target string) tea.Cmd {

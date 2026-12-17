@@ -13,6 +13,7 @@ type Scope struct {
 	mu       sync.Mutex
 	cleanups []func()
 	children []*Scope
+	parent   *Scope
 	closed   bool
 
 	once   sync.Once
@@ -39,6 +40,7 @@ func NewScope() *Scope { return &Scope{} }
 // child early limits cleanup to that branch.
 func (s *Scope) Child() *Scope {
 	child := NewScope()
+	child.parent = s
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
