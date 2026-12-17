@@ -107,3 +107,41 @@ func TestSidesFillsExactlyTheWidth(t *testing.T) {
 		})
 	}
 }
+
+func TestSidesEllipsizeFillsExactlyTheWidth(t *testing.T) {
+	cases := []struct {
+		name        string
+		left, right string
+		width       int
+		want        string
+	}{
+		{"both fit", "ab", "cd", 7, "ab   cd"},
+		{"left is trimmed", "abcdef", "cd", 6, "ab… cd"},
+		{"empty right pads", "abc", "", 5, "abc  "},
+		{"empty right trims", "abcdef", "", 5, "abcd…"},
+		{"right takes everything", "a", "abcdef", 4, "abc…"},
+		{"empty sides", "", "", 5, "     "},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got := render.SidesEllipsize(test.left, test.right, test.width)
+
+			if got != test.want {
+				t.Errorf("SidesEllipsize = %q, want %q", got, test.want)
+			}
+
+			if width := lipgloss.Width(got); width != test.width {
+				t.Errorf("SidesEllipsize is %d cells wide, want %d", width, test.width)
+			}
+		})
+	}
+
+	if got := lipgloss.Width(render.SidesEllipsize("a", "日本語", 4)); got != 4 {
+		t.Errorf("wide right side is %d cells, want 4", got)
+	}
+
+	if got := render.SidesEllipsize("x", "y", 0); got != "" {
+		t.Errorf("zero width gave %q", got)
+	}
+}

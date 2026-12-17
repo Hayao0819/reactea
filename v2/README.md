@@ -473,11 +473,14 @@ render.Right(text, width)
 render.Clip(text, width)             // trim to width
 render.Ellipsize(text, width)        // trim to width, ending in "…"
 render.Sides(left, right, width)     // one line, left and right at the edges
+render.SidesEllipsize(left, right, width) // Sides, trimming with "…"
 ```
 
 `Left` and `Right` trim by display width and then pad any remaining cell. This
 also handles clipping a double-width character at an odd boundary. `Sides`
-keeps `right` whole and trims `left` when both do not fit.
+keeps `right` whole and trims `left` when both do not fit. `SidesEllipsize`
+marks trimmed text with `…`, trimming `right` in place when it alone exceeds
+the width.
 
 ## Loading data
 

@@ -115,3 +115,22 @@ func Sides(left, right string, width int) string {
 
 	return Left(left, width-rightWidth-1) + " " + right
 }
+
+// SidesEllipsize is Sides with overflowing text ending in an ellipsis. A right
+// side wider than width is trimmed in place; otherwise left is trimmed.
+func SidesEllipsize(left, right string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	rightWidth := lipgloss.Width(right)
+	if rightWidth == 0 {
+		return Left(Ellipsize(left, width), width)
+	}
+
+	if rightWidth >= width {
+		return Right(Ellipsize(right, width), width)
+	}
+
+	return Sides(Ellipsize(left, width-rightWidth-1), right, width)
+}
