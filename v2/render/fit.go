@@ -101,8 +101,11 @@ func Sides(left, right string, width int) string {
 	}
 
 	rightWidth := lipgloss.Width(right)
+	if rightWidth == 0 {
+		return Left(left, width)
+	}
 
-	if gap := width - lipgloss.Width(left) - rightWidth; gap >= 1 {
+	if gap := width - lipgloss.Width(left) - rightWidth; gap >= 0 {
 		return left + strings.Repeat(" ", gap) + right
 	}
 

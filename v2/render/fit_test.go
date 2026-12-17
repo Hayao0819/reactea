@@ -85,6 +85,12 @@ func TestSidesFillsExactlyTheWidth(t *testing.T) {
 		{"left is trimmed", "abcdef", "cd", 6, "abc cd"},
 		{"right takes everything", "ab", "abcdef", 4, "abcd"},
 		{"wide characters", "日本語", "x", 5, "日  x"},
+		{"empty right at width", "abcde", "", 5, "abcde"},
+		{"empty right trims left", "abcdef", "", 5, "abcde"},
+		{"empty sides", "", "", 5, "     "},
+		{"wide characters with empty right", "日本語", "", 4, "日本"},
+		{"wide characters pad with empty right", "日本語", "", 3, "日 "},
+		{"exact fit without gap", "abc", "de", 5, "abcde"},
 	}
 
 	for _, test := range cases {
