@@ -35,6 +35,8 @@ func TestDefaultComponent(t *testing.T) {
 	}
 }
 
+var _ Component = (*InvisibleComponent)(nil)
+
 func TestInvisibleComponent(t *testing.T) {
 	component := &InvisibleComponent{}
 

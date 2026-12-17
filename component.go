@@ -38,11 +38,11 @@ type Component interface {
 // there are no type aliases yet for generics, but they are
 // planned for some time soon. Something to keep in mind for future
 type AnyRenderer[TProps any] interface {
-	func(TProps, int, int) string | AnyProplessRenderer
+	~func(TProps, int, int) string | AnyProplessRenderer
 }
 
 type AnyProplessRenderer interface {
-	ProplessRenderer | DumbRenderer
+	~func(int, int) string | ~func() string
 }
 
 // Ultra shorthand for components = just renderer
@@ -74,7 +74,9 @@ func (c *BasicComponent) Destroy()                   {}
 func (c *BasicComponent) Update(msg tea.Msg) tea.Cmd { return nil }
 
 // Utility component for displaying empty string on Render()
-type InvisibleComponent struct{}
+type InvisibleComponent struct {
+	BasicComponent
+}
 
 func (c *InvisibleComponent) Render(int, int) string { return "" }
 

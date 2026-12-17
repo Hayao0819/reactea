@@ -1,6 +1,11 @@
 package reactea
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	"fmt"
+	"reflect"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
 
 type RerenderMsg struct{}
 
@@ -17,14 +22,16 @@ func Rerender() tea.Msg {
 // Note: Using named return type for 100% coverage
 func RenderAny[TProps any, TRenderer AnyRenderer[TProps]](renderer TRenderer, props TProps, width, height int) (result string) {
 	switch renderer := any(renderer).(type) {
-	// TODO: Change to Renderer[TProps] along with
-	// generics type-aliases feature (Planned Go 1.20)
 	case func(TProps, int, int) string:
+		result = renderer(props, width, height)
+	case Renderer[TProps]:
 		result = renderer(props, width, height)
 	case ProplessRenderer:
 		result = renderer(width, height)
 	case DumbRenderer:
 		result = renderer()
+	default:
+		result = renderReflect(renderer, props, width, height)
 	}
 
 	return
@@ -39,9 +46,48 @@ func RenderDumb[TRenderer AnyProplessRenderer](renderer TRenderer, width, height
 		result = renderer(width, height)
 	case DumbRenderer:
 		result = renderer()
+	default:
+		result = renderReflect(renderer, struct{}{}, width, height)
 	}
 
 	return
+}
+
+// reflect fallback for named function types, which cannot be matched by a
+// type switch against their unnamed underlying function type.
+func renderReflect(renderer any, props any, width, height int) (result string) {
+	value := reflect.ValueOf(renderer)
+	if value.Kind() != reflect.Func {
+		return ""
+	}
+
+	args := make([]reflect.Value, 0, 3)
+	switch value.Type().NumIn() {
+	case 0:
+	case 2:
+		args = append(args, reflect.ValueOf(width), reflect.ValueOf(height))
+	case 3:
+		prop := reflect.ValueOf(props)
+		propType := value.Type().In(0)
+		if !prop.IsValid() {
+			prop = reflect.Zero(propType)
+		} else if !prop.Type().AssignableTo(propType) {
+			if !prop.Type().ConvertibleTo(propType) {
+				return ""
+			}
+			prop = prop.Convert(propType)
+		}
+		args = append(args, prop, reflect.ValueOf(width), reflect.ValueOf(height))
+	default:
+		return ""
+	}
+
+	out := value.Call(args)
+	if len(out) != 1 || out[0].Kind() != reflect.String {
+		return ""
+	}
+
+	return out[0].String()
 }
 
 // Wraps propful into propless renderer
@@ -102,6 +148,28 @@ func ComponentifyDumb[TRenderer AnyProplessRenderer](renderer TRenderer) Compone
 // Reactifies Bubbletea's models into reactea's components
 type Reactified[TModel tea.Model] struct {
 	Model TModel
+}
+
+func (c *Reactified[TModel]) Init() tea.Cmd {
+	return c.Model.Init()
+}
+
+func (c *Reactified[TModel]) Destroy() {}
+
+func (c *Reactified[TModel]) Update(msg tea.Msg) tea.Cmd {
+	updated, cmd := c.Model.Update(msg)
+
+	model, ok := updated.(TModel)
+	if !ok {
+		panic(fmt.Sprintf("reactea: reactified model update returned %T, expected %T", updated, c.Model))
+	}
+
+	c.Model = model
+	return cmd
+}
+
+func (c *Reactified[TModel]) Render(int, int) string {
+	return c.Model.View()
 }
 
 // Used for tests
