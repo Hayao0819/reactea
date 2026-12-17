@@ -662,3 +662,215 @@ func TestUnmountClearsOpenModalsAndTheirCapture(t *testing.T) {
 		t.Error("an unmounted stack retained its input capture")
 	}
 }
+
+type focusedCursor struct {
+	reactea.BasicComponent
+
+	ctx         *reactea.Ctx
+	renderFocus []bool
+}
+
+func (c *focusedCursor) Render(ctx *reactea.Ctx) string {
+	c.renderFocus = append(c.renderFocus, ctx.Focused())
+	if ctx.Focused() {
+		ctx.CursorAt(2, 1)
+	}
+
+	return "focused cursor"
+}
+
+func (c *focusedCursor) Init(ctx *reactea.Ctx) tea.Cmd {
+	c.ctx = ctx
+
+	return nil
+}
+
+func (c *focusedCursor) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	c.ctx = ctx
+
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "enter" {
+		return modal.Return(ctx, "cursor")
+	}
+
+	return nil
+}
+
+func TestALowerModalDoesNotClaimFocusOrCursor(t *testing.T) {
+	stack := modal.New(&base{})
+	app := reactea.New(stack, reactea.WithSize(20, 5))
+	app.Init()
+
+	bottom := &focusedCursor{}
+	drive(t, app, stack.Push(bottom)())
+
+	if app.View().Cursor == nil {
+		t.Fatal("the bottom modal had no cursor to begin with")
+	}
+
+	top := &prompt{name: "top"}
+	drive(t, app, stack.Push(top)())
+
+	if cursor := app.View().Cursor; cursor != nil {
+		t.Errorf("a lower modal's cursor showed through the top modal: %+v", cursor)
+	}
+
+	if bottom.renderFocus[len(bottom.renderFocus)-1] {
+		t.Error("a lower modal rendered focused under the top modal")
+	}
+
+	drive(t, app, modal.Dismiss(top.ctx)())
+
+	if app.View().Cursor == nil {
+		t.Error("the lower modal's cursor did not come back")
+	}
+}
+
+type focusRecorder struct {
+	reactea.BasicComponent
+
+	seen []bool
+}
+
+func (c *focusRecorder) Render(*reactea.Ctx) string { return "focus" }
+
+func (c *focusRecorder) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	if _, ok := msg.(tickMsg); ok {
+		c.seen = append(c.seen, ctx.Focused())
+	}
+
+	return nil
+}
+
+func TestOnlyTheTopModalReceivesFocus(t *testing.T) {
+	base := &focusRecorder{}
+	stack := modal.New(base)
+	app := reactea.New(stack, reactea.WithSize(20, 5))
+	app.Init()
+
+	app.Update(tickMsg{})
+
+	if got := base.seen[len(base.seen)-1]; !got {
+		t.Error("the base was unfocused without a modal")
+	}
+
+	bottom := &focusRecorder{}
+	top := &focusRecorder{}
+
+	drive(t, app, stack.Push(bottom)())
+	drive(t, app, stack.Push(top)())
+
+	app.Update(tickMsg{})
+
+	if base.seen[len(base.seen)-1] {
+		t.Error("the base was focused while a modal was open")
+	}
+
+	if bottom.seen[len(bottom.seen)-1] {
+		t.Error("a lower modal was focused while another was on top")
+	}
+
+	if !top.seen[len(top.seen)-1] {
+		t.Error("the top modal was not focused")
+	}
+
+	stack.Update(app.Ctx().WithFocus(false), tickMsg{})
+
+	if top.seen[len(top.seen)-1] {
+		t.Error("the top modal ignored the stack's unfocused state")
+	}
+}
+
+func TestLowerModalCompletesWhileAnotherIsOnTop(t *testing.T) {
+	cases := []struct {
+		name  string
+		close func(*prompt) tea.Cmd
+	}{
+		{name: "return", close: func(p *prompt) tea.Cmd { return modal.Return[string](p.ctx, p.name) }},
+		{name: "fail", close: func(p *prompt) tea.Cmd { return modal.Fail[string](p.ctx, errors.New("nope")) }},
+		{name: "dismiss", close: func(p *prompt) tea.Cmd { return modal.Dismiss(p.ctx) }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			page := &watcher{}
+			stack := modal.New(page)
+			page.stack = stack
+
+			app := reactea.New(stack, reactea.WithSize(20, 5))
+			app.Start()
+
+			bottom := &prompt{name: "bottom"}
+			top := &prompt{name: "top"}
+			app.Send(stack.Push(bottom)())
+			app.Send(stack.Push(top)())
+
+			app.Send(tc.close(bottom)())
+
+			if !bottom.destroyed {
+				t.Error("the lower modal was not torn down")
+			}
+
+			if top.destroyed {
+				t.Error("completing the lower modal tore down the top modal")
+			}
+
+			if stack.Top() != top {
+				t.Error("the lower modal did not close on its own")
+			}
+
+			if tc.name == "dismiss" {
+				if page.result != nil {
+					t.Errorf("dismiss delivered a result: %+v", *page.result)
+				}
+			} else if page.result == nil {
+				t.Error("the lower modal's result was never delivered")
+			} else if tc.name == "return" {
+				if !page.result.Ok() || page.result.Value != "bottom" {
+					t.Errorf("result = %+v", *page.result)
+				}
+			} else if page.result.Ok() {
+				t.Error("a failed lower modal reported Ok")
+			}
+
+			app.Send(modal.Dismiss(top.ctx)())
+
+			if stack.Top() != nil {
+				t.Error("the completed lower modal came back after the top closed")
+			}
+
+			if app.InputCaptured() {
+				t.Error("input remained captured after both modals closed")
+			}
+		})
+	}
+}
+
+func TestStaleCompletionDoesNotCloseANewerModal(t *testing.T) {
+	stack := modal.New(&base{})
+	app := reactea.New(stack, reactea.WithSize(20, 5))
+	app.Start()
+
+	first := &prompt{name: "first"}
+	app.Send(stack.Push(first)())
+
+	stale := modal.Return[string](first.ctx, "first")()
+	app.Send(modal.Dismiss(first.ctx)())
+
+	second := &prompt{name: "second"}
+	app.Send(stack.Push(second)())
+	app.Send(stale)
+
+	if stack.Top() != second {
+		t.Error("a stale completion closed a newer modal")
+	}
+
+	if second.destroyed {
+		t.Error("a stale completion tore down a newer modal")
+	}
+
+	app.Send(modal.Dismiss(second.ctx)())
+
+	if stack.Top() != nil {
+		t.Error("the newer modal could not be closed afterwards")
+	}
+}

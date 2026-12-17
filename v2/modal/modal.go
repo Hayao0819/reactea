@@ -195,6 +195,16 @@ func (s *Stack) top() *mounted {
 	return &s.modals[len(s.modals)-1]
 }
 
+func (s *Stack) index(id uint64) int {
+	for i := range s.modals {
+		if s.modals[i].id == id {
+			return i
+		}
+	}
+
+	return -1
+}
+
 // The focus methods reach whatever is taking the input: the modal on top, or the
 // base when the stack is empty.
 func (s *Stack) FocusNext() bool { return reactea.FocusOf(s.focused()).FocusNext() }
@@ -253,12 +263,18 @@ func (s *Stack) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 		}
 
 	case completeMsg:
-		if top := s.top(); msg.target == s && top != nil && top.id == msg.id {
-			top.capture.ReleaseInput()
-			top.scope.Close()
-			s.modals = s.modals[:len(s.modals)-1]
+		if msg.target == s {
+			index := s.index(msg.id)
+			if index < 0 {
+				return nil
+			}
 
-			return reply(top.owner, msg.result)
+			done := s.modals[index]
+			s.modals = append(s.modals[:index], s.modals[index+1:]...)
+			done.capture.ReleaseInput()
+			done.scope.Close()
+
+			return reply(done.owner, msg.result)
 		}
 	}
 
@@ -284,12 +300,15 @@ func (s *Stack) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 	}
 
 	cmds := make([]tea.Cmd, 0, len(s.modals)+1)
+	stackFocused := ctx.Focused()
 
-	cmds = append(cmds, s.base.Update(ctx, msg))
+	cmds = append(cmds, s.base.Update(ctx.WithFocus(stackFocused && len(s.modals) == 0), msg))
 
+	topIndex := len(s.modals) - 1
 	for i := range s.modals {
 		mounted := &s.modals[i]
-		cmds = append(cmds, mounted.component.Update(s.modalCtx(ctx, mounted), msg))
+		mountedCtx := s.modalCtx(ctx, mounted).WithFocus(stackFocused && i == topIndex)
+		cmds = append(cmds, mounted.component.Update(mountedCtx, msg))
 	}
 
 	return tea.Batch(cmds...)
@@ -297,9 +316,10 @@ func (s *Stack) Update(ctx *reactea.Ctx, msg tea.Msg) tea.Cmd {
 
 func (s *Stack) Render(ctx *reactea.Ctx) string {
 	// The active modal owns focus and cursor while the base continues rendering.
+	stackFocused := ctx.Focused()
 	ctx = s.baseCtx(ctx)
 
-	base := s.base.Render(ctx.WithFocus(len(s.modals) == 0))
+	base := s.base.Render(ctx.WithFocus(stackFocused && len(s.modals) == 0))
 
 	if len(s.modals) == 0 {
 		return base
@@ -309,10 +329,11 @@ func (s *Stack) Render(ctx *reactea.Ctx) string {
 
 	layers := make([]*lipgloss.Layer, 0, len(s.modals))
 
+	topIndex := len(s.modals) - 1
 	for i := range s.modals {
 		modal := &s.modals[i]
 		x, y, _, _ := rect(modal.placement, width, height)
-		box := s.modalCtx(ctx, modal)
+		box := s.modalCtx(ctx, modal).WithFocus(stackFocused && i == topIndex)
 		boxWidth, boxHeight := box.Size()
 
 		// Fitting makes a layer opaque and confines it to the stack's box.

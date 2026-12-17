@@ -385,7 +385,8 @@ Each stack passes itself through `Ctx` while routing. In a nested stack, the
 inner value replaces the enclosing value for its component branch.
 
 A modal is an ordinary component pushed onto a `modal.Stack`. While it is on top
-it takes the input, though the base keeps receiving its own ticks and async
+it takes the input and owns focus and the cursor; the base and any lower modals
+render and run unfocused. The base keeps receiving its own ticks and async
 results so its work can finish; it finishes with `modal.Return(ctx, value)` or
 `modal.Fail(ctx, err)`, which closes that modal and delivers a `modal.Result[T]`
 to the tree. `modal.Dismiss(ctx)` closes it silently. Each modal gets its own
