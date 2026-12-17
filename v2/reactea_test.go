@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Hayao0819/reactea/v2"
@@ -1099,4 +1100,72 @@ func TestInputCaptureReportsItsScope(t *testing.T) {
 	}
 
 	app.Scope().Close()
+}
+
+type postMsg string
+
+type postProbe struct {
+	reactea.BasicComponent
+
+	ready chan struct{}
+	seen  chan tea.Msg
+}
+
+func (p *postProbe) Init(*reactea.Ctx) tea.Cmd {
+	close(p.ready)
+
+	return nil
+}
+
+func (p *postProbe) Update(_ *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	if msg, ok := msg.(postMsg); ok {
+		p.seen <- msg
+
+		return tea.Quit
+	}
+
+	return nil
+}
+
+func (p *postProbe) Render(*reactea.Ctx) string { return "" }
+
+func TestPostDeliversToTheRunningProgram(t *testing.T) {
+	root := &postProbe{ready: make(chan struct{}), seen: make(chan tea.Msg, 1)}
+	app := reactea.New(root, reactea.WithSize(10, 1))
+
+	var out bytes.Buffer
+	done := make(chan error, 1)
+
+	go func() { done <- app.Run(tea.WithInput(nil), tea.WithOutput(&out)) }()
+
+	select {
+	case <-root.ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("program did not start")
+	}
+
+	app.Post(postMsg("hello"))
+
+	select {
+	case got := <-root.seen:
+		if got != postMsg("hello") {
+			t.Errorf("posted message = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("posted message did not arrive")
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("program did not exit after quit")
+	}
+}
+
+func TestPostWithoutAProgramIsANoOp(t *testing.T) {
+	app := reactea.New(&probe{}, reactea.WithSize(10, 1))
+	app.Post(stepMsg("ignored"))
 }

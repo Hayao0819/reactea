@@ -46,6 +46,9 @@ type App struct {
 
 	inputHandler InputHandler
 
+	programMu sync.Mutex
+	program   *tea.Program
+
 	reverseBatches bool
 
 	width, height int
@@ -117,8 +120,27 @@ func New(root Component, options ...Option) *App {
 // the root scope first.
 func (a *App) Program(options ...tea.ProgramOption) *tea.Program {
 	options = append(options, tea.WithFilter(a.filter))
+	program := tea.NewProgram(a, options...)
 
-	return tea.NewProgram(a, options...)
+	a.programMu.Lock()
+	a.program = program
+	a.programMu.Unlock()
+
+	return program
+}
+
+// Post delivers msg to the active Bubble Tea program's event loop from any
+// goroutine. It is a no-op before a program exists. Like tea.Program.Send, it
+// blocks until the program starts if called before Run and is a no-op after the
+// program exits.
+func (a *App) Post(msg tea.Msg) {
+	a.programMu.Lock()
+	program := a.program
+	a.programMu.Unlock()
+
+	if program != nil {
+		program.Send(msg)
+	}
 }
 
 // sendRounds bounds command processing for one Send.

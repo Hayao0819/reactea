@@ -154,6 +154,21 @@ Application components normally use the methods above. `Inset`, `WithFocus`,
 ends — `App` installs a `tea.WithFilter` to catch the quit before Bubble Tea's
 event loop returns on it.
 
+## Posting from background work
+
+`App.Post(msg)` sends a message to the running program from any goroutine,
+delegating to Bubble Tea's thread-safe `Program.Send`:
+
+```go
+go func() {
+    app.Post(loadedMsg{...})
+}()
+```
+
+It is a no-op before a program exists, blocks until the program starts if
+called before `Run`, and is a no-op after the program exits. `App.Send` remains
+the synchronous in-process driver for tests.
+
 ## Layout
 
 ```go
