@@ -330,7 +330,10 @@ func (b *Box) FocusFirst() {
 // FocusLast puts the focus on the last item that can take it.
 func (b *Box) FocusLast() {
 	b.focused = len(b.items)
-	b.step(-1)
+
+	if !b.step(-1) {
+		b.focused = -1
+	}
 }
 
 // takesFocus reports whether item i can hold the focus itself or contains

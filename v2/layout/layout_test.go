@@ -491,6 +491,55 @@ func TestCycleFocusWraps(t *testing.T) {
 	}
 }
 
+func TestFocusLastLeavesNoFocusWhenNothingCanTakeIt(t *testing.T) {
+	empty := Row()
+	empty.FocusLast()
+	if empty.Focused() != -1 {
+		t.Errorf("empty FocusLast focused %d, want -1", empty.Focused())
+	}
+	empty.CyclePrev()
+	if empty.Focused() != -1 {
+		t.Errorf("empty CyclePrev focused %d, want -1", empty.Focused())
+	}
+
+	none := Row(Grow(1, &probe{label: "a"}), Spacer(1))
+	none.FocusLast()
+	if none.Focused() != -1 {
+		t.Errorf("nonfocusable FocusLast focused %d, want -1", none.Focused())
+	}
+	none.CyclePrev()
+	if none.Focused() != -1 {
+		t.Errorf("nonfocusable CyclePrev focused %d, want -1", none.Focused())
+	}
+}
+
+func TestFocusLastSelectsTheLastFocusableItem(t *testing.T) {
+	box := Column(
+		Fixed(1, &probe{label: "h"}),
+		Grow(1, &probe{label: "a"}).Focusable(),
+		Grow(1, &probe{label: "b"}).Focusable(),
+		Spacer(1),
+	)
+
+	box.FocusLast()
+	if box.Focused() != 2 {
+		t.Errorf("FocusLast focused %d, want 2", box.Focused())
+	}
+}
+
+func TestFocusLastDescendsIntoANestedBox(t *testing.T) {
+	inner := Column(Grow(1, &probe{label: "x"}).Focusable(), Grow(1, &probe{label: "y"}).Focusable())
+	outer := Row(Fixed(1, &probe{label: "h"}), Grow(1, inner))
+
+	outer.FocusLast()
+	if outer.Focused() != 1 {
+		t.Errorf("outer focused %d, want 1", outer.Focused())
+	}
+	if inner.Focused() != 1 {
+		t.Errorf("inner focused %d, want 1", inner.Focused())
+	}
+}
+
 func TestMouseGoesToTheBoxUnderThePointer(t *testing.T) {
 	left, right := &probe{label: "l"}, &probe{label: "r"}
 
