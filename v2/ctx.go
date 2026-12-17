@@ -78,10 +78,15 @@ func (c *Ctx) Context() context.Context { return c.scope.Context() }
 func (c *Ctx) OnDestroy(cleanup func()) { c.scope.OnDestroy(cleanup) }
 
 // Route is the app's current route.
-func (c *Ctx) Route() string { return c.app.route }
+func (c *Ctx) Route() string { return c.app.Route() }
 
 // PreviousRoute is where the app was before the last route change.
-func (c *Ctx) PreviousRoute() string { return c.app.previousRoute }
+func (c *Ctx) PreviousRoute() string {
+	c.app.routeMu.RLock()
+	defer c.app.routeMu.RUnlock()
+
+	return c.app.previousRoute
+}
 
 // InputCaptured reports whether something below has claimed the keys, so a
 // component reading global keys knows to stand down.

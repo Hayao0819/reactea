@@ -567,9 +567,10 @@ runs commands until the queue settles. For timers and recurring commands, call
 `Init` or `Update` directly and deliver the event under test explicitly.
 
 `App.View()` returns the whole `tea.View`, so the cursor is assertable too. The
-alt-screen and the title arrive by command, so feed the batch `Init` returns back
-through `Update` before asserting on them. Each app owns isolated state, so tests
-can run in parallel.
+alt-screen and the title arrive by command, so let `Start` or `Send` run the
+commands `Init` returns before asserting on them rather than feeding the batch
+back through `Update`. Each app owns isolated state, so tests can run in
+parallel.
 
 `testkit` provides common terminal-application test operations:
 

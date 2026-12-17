@@ -2,6 +2,7 @@ package reactea_test
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -719,5 +720,230 @@ func TestStartOnAComponentWithNoInitCommand(t *testing.T) {
 
 	if !(&probe{}).inited && app.View().Content != "x" {
 		t.Errorf("content = %q", app.View().Content)
+	}
+}
+
+func TestRouteReadsDoNotRaceUpdates(t *testing.T) {
+	app := reactea.New(&probe{}, reactea.WithRoute("/start"))
+	ctx := app.Ctx()
+
+	ready := make(chan struct{})
+	done := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		close(ready)
+
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				_ = ctx.Route()
+				_ = ctx.PreviousRoute()
+				_ = app.Route()
+			}
+		}
+	})
+
+	<-ready
+
+	for i := range 2000 {
+		target := "/a"
+		if i%2 == 1 {
+			target = "/b"
+		}
+
+		app.Update(routeRequest(t, app, target))
+	}
+
+	close(done)
+	wg.Wait()
+}
+
+type panickingInit struct {
+	reactea.BasicComponent
+
+	destroyed bool
+}
+
+func (c *panickingInit) Init(ctx *reactea.Ctx) tea.Cmd {
+	ctx.OnDestroy(func() { c.destroyed = true })
+
+	return func() tea.Msg { panic("init command failed") }
+}
+
+func (c *panickingInit) Render(*reactea.Ctx) string { return "x" }
+
+func TestRunClosesScopeWhenACommandPanics(t *testing.T) {
+	root := &panickingInit{}
+	app := reactea.New(root)
+
+	var in, out bytes.Buffer
+
+	err := app.Run(tea.WithInput(&in), tea.WithOutput(&out))
+	if err == nil {
+		t.Fatal("Run returned nil after a panicking command")
+	}
+
+	if !errors.Is(err, tea.ErrProgramPanic) {
+		t.Errorf("Run error = %v, want ErrProgramPanic", err)
+	}
+
+	if !root.destroyed {
+		t.Error("OnDestroy did not run")
+	}
+
+	if !app.Scope().Closed() {
+		t.Error("root scope stayed open")
+	}
+}
+
+func TestSendQuitClosesScopeWithoutUpdatingRoot(t *testing.T) {
+	root := &probe{}
+	app := reactea.New(root, reactea.WithSize(10, 1))
+
+	app.Send(tea.QuitMsg{})
+
+	if !app.Scope().Closed() {
+		t.Error("Send(QuitMsg) left the root scope open")
+	}
+
+	if len(root.messages) != 0 {
+		t.Errorf("root saw %v", root.messages)
+	}
+}
+
+func TestSendQuitFromUpdateClosesScopeWithoutUpdatingRoot(t *testing.T) {
+	root := &probe{label: "x"}
+
+	root.onUpdate = func(_ *reactea.Ctx, msg tea.Msg) tea.Cmd {
+		switch msg.(type) {
+		case tea.KeyPressMsg, stepMsg:
+			return tea.Quit
+		}
+
+		return nil
+	}
+
+	app := reactea.New(root, reactea.WithSize(10, 1))
+
+	app.Send(tea.KeyPressMsg{Code: 'q', Text: "q"})
+
+	if !app.Scope().Closed() {
+		t.Error("a key handler returning tea.Quit left the root scope open")
+	}
+
+	if len(root.messages) != 1 {
+		t.Errorf("root saw %v, want only the key press", root.messages)
+	}
+
+	root = &probe{label: "x"}
+
+	root.onUpdate = func(_ *reactea.Ctx, msg tea.Msg) tea.Cmd {
+		if _, ok := msg.(stepMsg); ok {
+			return tea.Quit
+		}
+
+		return nil
+	}
+
+	app = reactea.New(root, reactea.WithSize(10, 1))
+
+	app.Send(stepMsg("stop"))
+
+	if !app.Scope().Closed() {
+		t.Error("a command returning tea.Quit left the root scope open")
+	}
+
+	if len(root.messages) != 1 {
+		t.Errorf("root saw %v, want only the step", root.messages)
+	}
+}
+
+type sequencing struct {
+	reactea.BasicComponent
+
+	steps   []string
+	initCmd tea.Cmd
+	onStep  func(stepMsg) tea.Cmd
+}
+
+func (c *sequencing) Init(*reactea.Ctx) tea.Cmd { return c.initCmd }
+
+func (c *sequencing) Update(_ *reactea.Ctx, msg tea.Msg) tea.Cmd {
+	step, ok := msg.(stepMsg)
+	if !ok {
+		return nil
+	}
+
+	c.steps = append(c.steps, string(step))
+
+	if c.onStep != nil {
+		return c.onStep(step)
+	}
+
+	return nil
+}
+
+func (c *sequencing) Render(*reactea.Ctx) string { return strings.Join(c.steps, ",") }
+
+func TestStartRunsSequenceInOrder(t *testing.T) {
+	root := &sequencing{initCmd: tea.Sequence(
+		func() tea.Msg { return stepMsg("one") },
+		func() tea.Msg { return stepMsg("two") },
+		func() tea.Msg { return stepMsg("three") },
+	)}
+
+	app := reactea.New(root, reactea.WithSize(20, 1))
+	app.Start()
+
+	if got := app.View().Content; got != "one,two,three" {
+		t.Errorf("steps = %q, want sequence order", got)
+	}
+}
+
+func TestStartRunsNestedSequencesAndBatches(t *testing.T) {
+	root := &sequencing{initCmd: tea.Sequence(
+		func() tea.Msg { return stepMsg("one") },
+		tea.Batch(
+			func() tea.Msg { return stepMsg("two") },
+			func() tea.Msg { return stepMsg("three") },
+		),
+		tea.Sequence(
+			func() tea.Msg { return stepMsg("four") },
+			func() tea.Msg { return stepMsg("five") },
+		),
+		func() tea.Msg { return stepMsg("six") },
+	)}
+
+	app := reactea.New(root, reactea.WithSize(20, 1))
+	app.Start()
+
+	if got := app.View().Content; got != "one,two,three,four,five,six" {
+		t.Errorf("steps = %q, want nested results in order", got)
+	}
+}
+
+func TestSendRunsSequenceReturnedFromUpdate(t *testing.T) {
+	root := &sequencing{
+		onStep: func(step stepMsg) tea.Cmd {
+			if step != "one" {
+				return nil
+			}
+
+			return tea.Sequence(
+				func() tea.Msg { return stepMsg("two") },
+				func() tea.Msg { return stepMsg("three") },
+			)
+		},
+	}
+
+	app := reactea.New(root, reactea.WithSize(20, 1))
+	app.Send(stepMsg("one"))
+
+	if got := app.View().Content; got != "one,two,three" {
+		t.Errorf("steps = %q, want the sequence Update returned", got)
 	}
 }

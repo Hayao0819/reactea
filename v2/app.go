@@ -1,6 +1,7 @@
 package reactea
 
 import (
+	"reflect"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,6 +29,7 @@ type App struct {
 	root  Component
 	scope *Scope
 
+	routeMu       sync.RWMutex
 	route         string
 	previousRoute string
 
@@ -52,7 +54,9 @@ type Option func(*App)
 // WithRoute sets the app's initial route; the default is "/".
 func WithRoute(route string) Option {
 	return func(a *App) {
+		a.routeMu.Lock()
 		a.route, a.previousRoute = route, route
+		a.routeMu.Unlock()
 	}
 }
 
@@ -117,8 +121,12 @@ func (a *App) Send(msgs ...tea.Msg) {
 	pending := make([]tea.Cmd, 0, len(msgs))
 
 	for _, msg := range msgs {
-		_, cmd := a.Update(msg)
-		pending = append(pending, cmd)
+		exited, next := a.consume(msg)
+		pending = append(pending, next...)
+
+		if exited {
+			return
+		}
 	}
 
 	a.drain(pending...)
@@ -127,6 +135,76 @@ func (a *App) Send(msgs ...tea.Msg) {
 // ReverseBatches makes Send run the commands inside a tea.Batch back to front,
 // allowing tests to exercise both orders permitted by Bubble Tea.
 func (a *App) ReverseBatches(on bool) { a.reverseBatches = on }
+
+var cmdSliceElem = reflect.TypeOf((*tea.Cmd)(nil)).Elem()
+
+// consume filters one message and handles the event-loop cases Bubble Tea
+// intercepts before Update. It reports whether the loop would exit.
+func (a *App) consume(msg tea.Msg) (bool, []tea.Cmd) {
+	msg = a.filter(a, msg)
+
+	switch msg.(type) {
+	case nil:
+		return false, nil
+	case tea.QuitMsg, tea.InterruptMsg:
+		return true, nil
+	}
+
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		return a.runCommands(a.order(batch))
+	}
+
+	if cmds, ok := sequenceOf(msg); ok {
+		return a.runCommands(cmds)
+	}
+
+	_, cmd := a.Update(msg)
+
+	return false, []tea.Cmd{cmd}
+}
+
+func (a *App) runCommands(cmds []tea.Cmd) (bool, []tea.Cmd) {
+	var pending []tea.Cmd
+
+	for _, cmd := range cmds {
+		if cmd == nil {
+			continue
+		}
+
+		exited, next := a.consume(cmd())
+		pending = append(pending, next...)
+
+		if exited {
+			return true, pending
+		}
+	}
+
+	return false, pending
+}
+
+func sequenceOf(msg tea.Msg) ([]tea.Cmd, bool) {
+	if msg == nil {
+		return nil, false
+	}
+
+	value := reflect.ValueOf(msg)
+	if value.Kind() != reflect.Slice || value.Type().Elem() != cmdSliceElem || value.Type().Name() != "sequenceMsg" {
+		return nil, false
+	}
+
+	cmds := make([]tea.Cmd, value.Len())
+
+	for i := range value.Len() {
+		cmd, ok := value.Index(i).Interface().(tea.Cmd)
+		if !ok {
+			return nil, false
+		}
+
+		cmds[i] = cmd
+	}
+
+	return cmds, true
+}
 
 func (a *App) drain(pending ...tea.Cmd) {
 	for round := 0; len(pending) > 0; round++ {
@@ -142,20 +220,12 @@ func (a *App) drain(pending ...tea.Cmd) {
 				continue
 			}
 
-			produced := cmd()
-
-			if batch, ok := produced.(tea.BatchMsg); ok {
-				pending = append(pending, a.order(batch)...)
-
-				continue
+			exited, next := a.consume(cmd())
+			if exited {
+				return
 			}
 
-			if produced == nil {
-				continue
-			}
-
-			_, next := a.Update(produced)
-			pending = append(pending, next)
+			pending = append(pending, next...)
 		}
 	}
 }
@@ -181,13 +251,20 @@ func (a *App) Start() {
 
 // Run builds a program and runs it.
 func (a *App) Run(options ...tea.ProgramOption) error {
+	defer a.scope.Close()
+
 	_, err := a.Program(options...).Run()
 
 	return err
 }
 
 // Route is the app's current route.
-func (a *App) Route() string { return a.route }
+func (a *App) Route() string {
+	a.routeMu.RLock()
+	defer a.routeMu.RUnlock()
+
+	return a.route
+}
 
 // InputCaptured reports whether something below has claimed the keys.
 func (a *App) InputCaptured() bool {
@@ -213,6 +290,9 @@ func (a *App) Ctx() *Ctx {
 }
 
 func (a *App) setRoute(target string) (RouteChangedMsg, bool) {
+	a.routeMu.Lock()
+	defer a.routeMu.Unlock()
+
 	if target == a.route {
 		return RouteChangedMsg{}, false
 	}
@@ -285,7 +365,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a *App) applyRoute(request routeRequestMsg) tea.Cmd {
 	target := request.target
 	if request.relative {
+		a.routeMu.RLock()
 		target = resolveRoute(a.route, target)
+		a.routeMu.RUnlock()
 	}
 
 	if target == "" || target[0] != '/' {
